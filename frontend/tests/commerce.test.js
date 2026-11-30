@@ -43,9 +43,11 @@ test('동물병원: 제휴 목록·상세·시드 예약으로 내일 14:00 마�
   const list = api.handle('GET', '/hospitals', { query: { partner: true } });
   assert.equal(list.totalElements, 3);
   const h1 = api.handle('GET', '/hospitals/1');
-  assert.equal(h1.name, '홍대 펫메디컬센터');
+  assert.equal(h1.name, '펫플래닛 하당 동물병원');
   assert.equal(h1.reviewCount, 3);
-  assert.ok(h1.nearestStation?.stationName);
+  assert.ok(h1.busAccess?.stopName);
+  assert.equal(h1.sido, '전남광주');
+  assert.equal(h1.sigungu, '목포시');
   const tomorrow = seoulDate(1);
   const { slots } = api.handle('GET', '/hospitals/1/available-times', { query: { date: tomorrow } });
   assert.equal(slots.find((x) => x.time === '14:00').available, false);
@@ -61,7 +63,7 @@ test('진료 예약: 같은 시간 중복 409 · 취소 후 다시 가능 · 지
   expectError(() => api.handle('POST', '/hospital-reservations', { body: { hospitalId: 1, petId: a.petId, reservationDate: when } }), 401);
   const r = a.call('POST', '/hospital-reservations', { body: { hospitalId: 1, petId: a.petId, reservationDate: when } });
   assert.equal(r.status, 'PENDING');
-  assert.equal(r.hospitalName, '홍대 펫메디컬센터');
+  assert.equal(r.hospitalName, '펫플래닛 하당 동물병원');
   expectError(() => b.call('POST', '/hospital-reservations', { body: { hospitalId: 1, petId: b.petId, reservationDate: when } }), 409, 'TIME_SLOT_TAKEN');
   expectError(() => b.call('POST', '/hospital-reservations', { body: { hospitalId: 1, petId: a.petId, reservationDate: when } }), 403); // 남의 반려동물
   expectError(() => b.call('POST', '/hospital-reservations', { body: { hospitalId: 1, petId: b.petId, reservationDate: `${seoulDate(2)}T13:00:00+09:00` } }), 400); // 점심시간
@@ -89,7 +91,7 @@ test('예약 상태: 시연 모드 본인 진행 PENDING→CONFIRMED→COMPLETED
   assert.equal(created.visitDate, seoulDate(3));
   expectError(() => a.call('POST', '/reviews', { body: review }), 409, 'DUPLICATE_REVIEW');
   assert.equal(a.call('GET', '/users/me/hospital-reservations')[0].reviewed, true);
-  assert.equal(a.call('GET', '/users/me/reviews', { query: { targetType: 'HOSPITAL' } })[0].targetName, '신촌 해든 동물병원');
+  assert.equal(a.call('GET', '/users/me/reviews', { query: { targetType: 'HOSPITAL' } })[0].targetName, '펫플래닛 용해 동물병원');
 });
 
 test('펫 호텔: 체중 초과 OVERWEIGHT · 기간 겹침 BOOKED · 예약 충돌 409', () => {
@@ -168,4 +170,38 @@ test('배송 단계: 한 단계씩만 · 배송완료 후 상품 리뷰 가능 (
   assert.equal(d('GET', '/reviews/eligibility', { query: { targetType: 'PRODUCT', targetId: 10 } }).allowed, true);
   assert.equal(d('GET', '/reviews/eligibility', { query: { targetType: 'HOSPITAL', targetId: 1 } }).allowed, true);
   assert.equal(d('GET', '/users/me/hospital-reservations').length, 2);
+});
+
+test('병원 · 호텔 찜: 상태 조회 · 중복 409 · 목록 · 해제', () => {
+  const api = createMockServer({ storage: mem() });
+  const call = demo(api);
+  // 시드: 데모 계정은 병원 1 · 3, 호텔 2 를 찜해 둠
+  assert.equal(call('GET', '/hospitals/1/bookmark').bookmarked, true);
+  assert.equal(call('GET', '/hospitals/2/bookmark').bookmarked, false);
+  expectError(() => call('POST', '/hospitals/1/bookmark'), 409, 'DUPLICATE_BOOKMARK');
+  assert.deepEqual(call('POST', '/hospitals/2/bookmark'), { kind: 'HOSPITAL', id: 2, bookmarked: true });
+  const list = call('GET', '/users/me/facility-bookmarks');
+  assert.equal(list.length, 4);
+  assert.equal(list[0].kind, 'HOSPITAL');
+  assert.equal(list[0].id, 2); // 방금 찜한 곳이 맨 위
+  assert.ok(list.some((x) => x.kind === 'HOTEL' && x.id === 2 && x.reservable));
+  assert.equal(call('DELETE', '/pet-hotels/2/bookmark').bookmarked, false);
+  assert.equal(call('GET', '/users/me/facility-bookmarks').filter((x) => x.kind === 'HOTEL').length, 0);
+  expectError(() => call('POST', '/hospitals/999/bookmark'), 404, 'HOSPITAL_NOT_FOUND');
+  expectError(() => api.handle('GET', '/hospitals/1/bookmark'), 401);
+});
+
+test('최근 예약한 병원 · 호텔: 병원/호텔별로 묶고 다가오는 예약이 먼저, 취소는 빼요', () => {
+  const api = createMockServer({ storage: mem() });
+  const call = demo(api);
+  const recent = call('GET', '/users/me/recent-facilities');
+  // 시드: 병원 1(이용완료) · 병원 2(예약확정, 3일 뒤) · 호텔 1(40일 전 이용완료)
+  assert.deepEqual(recent.map((x) => `${x.kind}:${x.id}`), ['HOSPITAL:2', 'HOSPITAL:1', 'HOTEL:1']);
+  assert.equal(recent[0].upcoming, true);
+  assert.equal(recent[1].bookmarked, true);
+  assert.equal(recent[2].count, 1);
+  // 병원 2 예약을 취소하면 목록에서 빠져요
+  const r2 = call('GET', '/users/me/hospital-reservations').find((x) => x.hospitalId === 2);
+  call('PATCH', `/hospital-reservations/${r2.reservationId}/cancel`);
+  assert.deepEqual(call('GET', '/users/me/recent-facilities').map((x) => `${x.kind}:${x.id}`), ['HOSPITAL:1', 'HOTEL:1']);
 });

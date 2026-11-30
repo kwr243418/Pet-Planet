@@ -6,28 +6,28 @@ const OWNER_ID = 5; // seed.js 의 BUSINESS 계정 — 시연 병원·호텔 사
 
 export const HOSPITALS = [
   {
-    hospitalId: 1, ownerId: OWNER_ID, name: '홍대 펫메디컬센터', address: '서울 마포구 양화로 000 (시연용)', phone: '02-000-0001',
-    lat: 37.5566, lng: 126.9228, operatingHours: '평일 09:00-19:00 / 토 10:00-15:00 / 휴무: 일요일·공휴일',
+    hospitalId: 1, ownerId: OWNER_ID, name: '펫플래닛 하당 동물병원', address: '전남광주통합특별시 목포시 하당로 000 (시연용)', phone: '061-000-0001',
+    lat: 34.8107, lng: 126.4207, operatingHours: '평일 09:00-19:00 / 토 10:00-15:00 / 휴무: 일요일·공휴일',
     intro: '내과·외과·피부과·치과 진료를 한 곳에서 받을 수 있는 시연용 제휴 동물병원이에요. 예약하면 대기 없이 진료받을 수 있어요.',
     departments: ['내과', '외과', '피부과', '치과'], lunchTime: '13:00-14:00',
   },
   {
-    hospitalId: 2, ownerId: OWNER_ID, name: '연남 우리동물병원', address: '서울 마포구 동교로 000 (시연용)', phone: '02-000-0002',
-    lat: 37.561, lng: 126.9232, operatingHours: '매일 10:00-20:00 / 휴무: 연중무휴',
+    hospitalId: 2, ownerId: OWNER_ID, name: '펫플래닛 옥암 동물병원', address: '전남광주통합특별시 목포시 옥암로 000 (시연용)', phone: '061-000-0002',
+    lat: 34.8125, lng: 126.4447, operatingHours: '매일 10:00-20:00 / 휴무: 연중무휴',
     intro: '소형견·고양이 진료에 강점이 있는 시연용 제휴 병원이에요. 예방접종과 건강검진 예약이 많아요.',
     departments: ['내과', '예방접종', '건강검진'], lunchTime: '12:30-13:30',
   },
   {
-    hospitalId: 3, ownerId: OWNER_ID, name: '신촌 해든 동물병원', address: '서울 서대문구 연세로 000 (시연용)', phone: '02-000-0003',
-    lat: 37.5559, lng: 126.9375, operatingHours: '평일 09:30-18:30 / 토 09:30-13:00 / 휴무: 일요일',
+    hospitalId: 3, ownerId: OWNER_ID, name: '펫플래닛 용해 동물병원', address: '전남광주통합특별시 목포시 용해로 000 (시연용)', phone: '061-000-0003',
+    lat: 34.82, lng: 126.408, operatingHours: '평일 09:30-18:30 / 토 09:30-13:00 / 휴무: 일요일',
     intro: '정형외과·안과 진료가 가능한 시연용 제휴 병원이에요.',
     departments: ['내과', '외과', '안과'], lunchTime: '13:00-14:00',
   },
 ];
 
 export const PET_HOTELS = [
-  { hotelId: 1, ownerId: OWNER_ID, name: '멍냥 스테이 홍대', address: '서울 마포구 와우산로 000 (시연용)', phone: '02-000-0101', lat: 37.5585, lng: 126.9262 },
-  { hotelId: 2, ownerId: OWNER_ID, name: '포근 펫호텔 합정', address: '서울 마포구 토정로 000 (시연용)', phone: '02-000-0102', lat: 37.55, lng: 126.915 },
+  { hotelId: 1, ownerId: OWNER_ID, name: '펫플래닛 스테이 하당', address: '전남광주통합특별시 목포시 평화로 000 (시연용)', phone: '061-000-0101', lat: 34.808, lng: 126.423 },
+  { hotelId: 2, ownerId: OWNER_ID, name: '펫플래닛 펫호텔 옥암', address: '전남광주통합특별시 목포시 남악로 000 (시연용)', phone: '061-000-0102', lat: 34.815, lng: 126.448 },
 ];
 
 // 객실 (최대 수용 몸무게 maxWeight kg) — docs/07: 미디엄 15kg / 라지 30kg
@@ -58,9 +58,9 @@ export const PRODUCTS = [
   { productId: 7, categoryId: 3, name: '배변패드 100매', price: 15000, stockQuantity: 60, imageUrl: null, description: '흡수력이 좋은 두꺼운 패드예요.' },
   { productId: 8, categoryId: 3, name: '저자극 샴푸 300ml', price: 12000, stockQuantity: 18, imageUrl: null, description: '피부가 예민한 아이도 쓸 수 있는 약산성 샴푸예요.' },
   { productId: 9, categoryId: 3, name: '귀 세정제 120ml', price: 9800, stockQuantity: 25, imageUrl: null, description: '산책 후 귀 청소용.' },
-  { productId: 10, categoryId: 4, name: '지하철용 소프트 이동장', price: 49000, stockQuantity: 12, imageUrl: null, description: '대중교통 규정에 맞춘 크기의 가벼운 이동장이에요.' },
+  { productId: 10, categoryId: 4, name: '대중교통용 소프트 이동장', price: 49000, stockQuantity: 12, imageUrl: null, description: '대중교통 규정에 맞춘 크기의 가벼운 이동장이에요.' },
   { productId: 11, categoryId: 4, name: '산책용 하네스 (소형)', price: 18000, stockQuantity: 5, imageUrl: null, description: '가슴을 감싸는 H형 하네스.' },
-  { productId: 12, categoryId: 4, name: '접이식 휴대 물병', price: 11000, stockQuantity: 35, imageUrl: null, description: '산책·지하철 이동 중에 물을 줄 수 있는 휴대 물병이에요.' },
+  { productId: 12, categoryId: 4, name: '접이식 휴대 물병', price: 11000, stockQuantity: 35, imageUrl: null, description: '산책·버스 이동 중에 물을 줄 수 있는 휴대 물병이에요.' },
 ];
 
 export const SHIPPING_FEE = 3000;
@@ -88,16 +88,24 @@ export function commerceSeed(now = new Date()) {
     // 스위트 룸 +2~+5일 예약확정 → BOOKED, 라지 룸 +10~+12일 승인대기
     { reservationId: 1, userId: 3, roomId: 3, petId: 4, checkInDate: seoulDate(2, now), checkOutDate: seoulDate(5, now), status: 'CONFIRMED', createdAt: at(-3, '10:00', now) },
     { reservationId: 2, userId: 4, roomId: 2, petId: 5, checkInDate: seoulDate(10, now), checkOutDate: seoulDate(12, now), status: 'PENDING', createdAt: at(-1, '10:00', now) },
+    // 데모 계정: 지난달 1박 이용완료 → 마이페이지 "최근 예약한 병원 · 호텔"
+    { reservationId: 3, userId: 1, roomId: 1, petId: 1, checkInDate: seoulDate(-40, now), checkOutDate: seoulDate(-39, now), status: 'COMPLETED', createdAt: at(-45, '10:00', now) },
   ];
+  // 데모 계정의 병원 · 호텔 찜 (db/seed_demo.sql 과 같음)
+  const hospitalBookmarks = [
+    { bookmarkId: 1, userId: 1, hospitalId: 1, createdAt: at(-15, '10:00', now) },
+    { bookmarkId: 2, userId: 1, hospitalId: 3, createdAt: at(-23, '10:00', now) },
+  ];
+  const hotelBookmarks = [{ bookmarkId: 1, userId: 1, hotelId: 2, createdAt: at(-35, '10:00', now) }];
   const orders = [
     // 데모 계정: 배송완료(→ 상품 리뷰 작성 가능) · 배송중
-    { orderId: 1, userId: 1, status: 'DELIVERED', receiverName: '박민서', receiverPhone: '010-1234-5678', address: '서울 마포구 양화로 000 (시연용)', shippingFee: SHIPPING_FEE, createdAt: at(-10, '12:00', now),
+    { orderId: 1, userId: 1, status: 'DELIVERED', receiverName: '박민서', receiverPhone: '010-1234-5678', address: '전남광주통합특별시 목포시 하당로 000 (시연용)', shippingFee: SHIPPING_FEE, createdAt: at(-10, '12:00', now),
       items: [{ productId: 1, quantity: 1, price: 32000 }, { productId: 10, quantity: 1, price: 49000 }] },
-    { orderId: 2, userId: 1, status: 'SHIPPING', receiverName: '박민서', receiverPhone: '010-1234-5678', address: '서울 마포구 양화로 000 (시연용)', shippingFee: SHIPPING_FEE, createdAt: at(-1, '12:00', now),
+    { orderId: 2, userId: 1, status: 'SHIPPING', receiverName: '박민서', receiverPhone: '010-1234-5678', address: '전남광주통합특별시 목포시 하당로 000 (시연용)', shippingFee: SHIPPING_FEE, createdAt: at(-1, '12:00', now),
       items: [{ productId: 7, quantity: 2, price: 15000 }] },
-    { orderId: 3, userId: 2, status: 'DELIVERED', receiverName: '박댕댕', receiverPhone: '010-0000-0002', address: '서울 마포구 (시연용)', shippingFee: SHIPPING_FEE, createdAt: at(-25, '12:00', now),
+    { orderId: 3, userId: 2, status: 'DELIVERED', receiverName: '박댕댕', receiverPhone: '010-0000-0002', address: '전남광주통합특별시 목포시 (시연용)', shippingFee: SHIPPING_FEE, createdAt: at(-25, '12:00', now),
       items: [{ productId: 1, quantity: 1, price: 32000 }, { productId: 4, quantity: 1, price: 8500 }] },
-    { orderId: 4, userId: 3, status: 'DELIVERED', receiverName: '정꼬리', receiverPhone: '010-0000-0003', address: '서울 마포구 (시연용)', shippingFee: SHIPPING_FEE, createdAt: at(-18, '12:00', now),
+    { orderId: 4, userId: 3, status: 'DELIVERED', receiverName: '정꼬리', receiverPhone: '010-0000-0003', address: '전남광주통합특별시 목포시 (시연용)', shippingFee: SHIPPING_FEE, createdAt: at(-18, '12:00', now),
       items: [{ productId: 10, quantity: 1, price: 49000 }, { productId: 6, quantity: 1, price: 7500 }] },
   ].map((o) => ({ ...o, totalAmount: o.items.reduce((s, i) => s + i.price * i.quantity, 0) + o.shippingFee }));
   const review = (reviewId, userId, targetType, targetId, petId, rating, content, daysAgo) => {
@@ -111,10 +119,10 @@ export function commerceSeed(now = new Date()) {
     review(5004, 2, 'HOSPITAL', 2, 3, 4, '예방접종 받으러 갔는데 친절했어요. 주차는 조금 불편해요.', 11),
     review(5005, 2, 'PRODUCT', 1, 3, 5, '알러지 있는 두부도 잘 먹어요. 변 상태도 좋아졌어요.', 20),
     review(5006, 2, 'PRODUCT', 4, 3, 4, '산책 보상 간식으로 딱이에요. 조금 딱딱해서 잘라서 줘요.', 20),
-    review(5007, 3, 'PRODUCT', 10, 4, 5, '지하철 탈 때 들고 다니기 가볍고 튼튼해요. 소형견용으로 추천해요.', 15),
+    review(5007, 3, 'PRODUCT', 10, 4, 5, '버스 탈 때 들고 다니기 가볍고 튼튼해요. 소형견용으로 추천해요.', 15),
     review(5008, 3, 'PRODUCT', 6, 4, 4, '달지 않고 쫀득해서 잘 먹어요.', 15),
   ];
-  return { hospitalReservations, hotelReservations, orders, reviews };
+  return { hospitalReservations, hotelReservations, hospitalBookmarks, hotelBookmarks, orders, reviews };
 }
 
 /** 진료 예약 시간: 10:00~17:30, 30분 단위, 점심시간(기본 13:00-14:00) 제외 — 백엔드 HospitalService.slotTimes 와 같음 */

@@ -2,7 +2,7 @@
 // mockServer.js 의 handle() 이 회원·장소 API 다음에 이 함수를 불러요. 맞는 경로가 없으면 NO_MATCH 를 돌려줘요.
 
 import { haversineKm } from '../utils/geo.js';
-import { STATIONS } from './seed.js';
+import { accessFields, byStop, matchRegion, originOf } from './seedTransit.js';
 import { HOSPITALS, PET_HOTELS, PRODUCT_CATEGORIES, ROOM_TYPES, SHIPPING_FEE, seoulDate, slotTimes } from './seedCommerce.js';
 
 export const NO_MATCH = Symbol('NO_MATCH');
@@ -11,23 +11,6 @@ const ACTIVE = ['PENDING', 'CONFIRMED'];
 const RESERVATION_NEXT = { PENDING: ['CONFIRMED', 'CANCELLED'], CONFIRMED: ['COMPLETED', 'CANCELLED'], COMPLETED: [], CANCELLED: [] };
 const ORDER_FLOW = ['ORDERED', 'PREPARING', 'SHIPPING', 'DELIVERED'];
 const PHONE_RE = /^01[016789]-?\d{3,4}-?\d{4}$/;
-
-const linesOf = (name) => STATIONS.filter((s) => s.stationName === name).map((s) => s.line);
-
-/** 좌표에서 가장 가까운 역 (3km 넘으면 null) */
-export function nearestStation(lat, lng) {
-  let best = null;
-  let bestKm = Infinity;
-  for (const s of STATIONS) {
-    const d = haversineKm(lat, lng, s.lat, s.lng);
-    if (d < bestKm) {
-      bestKm = d;
-      best = s;
-    }
-  }
-  if (!best || bestKm > 3) return null;
-  return { stationId: best.stationId, stationName: best.stationName, line: best.line, seq: best.seq, lat: best.lat, lng: best.lng, lines: linesOf(best.stationName), distanceKm: Number(bestKm.toFixed(3)) };
-}
 
 const page = (rows, query, defSize) => {
   const p = Math.max(0, Number(query.page) || 0);
@@ -63,7 +46,7 @@ export function commerceRoutes({ r, db, me, auth, query, body, save, fail, ratin
   const toHospital = (h, origin) => ({
     hospitalId: h.hospitalId, name: h.name, address: h.address, phone: h.phone, lat: h.lat, lng: h.lng, operatingHours: h.operatingHours,
     intro: h.intro, departments: h.departments, lunchTime: h.lunchTime, partner: !!h.ownerId, ...ratingOf(db, 'HOSPITAL', h.hospitalId),
-    nearestStation: nearestStation(h.lat, h.lng), distanceKm: origin ? Number(haversineKm(origin.lat, origin.lng, h.lat, h.lng).toFixed(3)) : null,
+    ...accessFields(h.address, h.lat, h.lng), distanceKm: origin ? Number(haversineKm(origin.lat, origin.lng, h.lat, h.lng).toFixed(3)) : null,
   });
   const hospitalOr404 = (id) => HOSPITALS.find((h) => h.hospitalId === Number(id)) ?? fail(404, 'HOSPITAL_NOT_FOUND', '존재하지 않는 동물병원이에요.');
 
@@ -73,17 +56,13 @@ export function commerceRoutes({ r, db, me, auth, query, body, save, fail, ratin
     return {
       hotelId: h.hotelId, name: h.name, address: h.address, phone: h.phone, lat: h.lat, lng: h.lng, partner: !!h.ownerId,
       roomCount: rooms.length, minPrice: rooms.length ? Math.min(...rooms.map((x) => x.pricePerNight)) : null,
-      nearestStation: nearestStation(h.lat, h.lng), distanceKm: origin ? Number(haversineKm(origin.lat, origin.lng, h.lat, h.lng).toFixed(3)) : null,
+      ...accessFields(h.address, h.lat, h.lng), distanceKm: origin ? Number(haversineKm(origin.lat, origin.lng, h.lat, h.lng).toFixed(3)) : null,
       rooms: withRooms ? rooms.map((x) => ({ ...x, status: null, totalPrice: null })) : null,
     };
   };
   const hotelOr404 = (id) => PET_HOTELS.find((h) => h.hotelId === Number(id)) ?? fail(404, 'HOTEL_NOT_FOUND', '존재하지 않는 펫 호텔이에요.');
 
-  const origin = () => {
-    if (query.lat != null && query.lng != null) return { stationId: 0, stationName: '내 위치', lat: Number(query.lat), lng: Number(query.lng) };
-    if (!query.stationId) return null;
-    return STATIONS.find((s) => s.stationId === Number(query.stationId)) ?? fail(404, 'STATION_NOT_FOUND', '존재하지 않는 지하철역이에요.');
-  };
+  const origin = () => originOf(query, fail);
   const kwMatch = (x) => !query.keyword || x.name.includes(String(query.keyword).trim()) || x.address.includes(String(query.keyword).trim());
 
   const petName = (petId) => db.pets.find((x) => x.petId === petId)?.name ?? null;
@@ -146,9 +125,10 @@ export function commerceRoutes({ r, db, me, auth, query, body, save, fail, ratin
   // ===== 동물병원 =====
   if ((p = r.is('GET', '/hospitals'))) {
     const o = origin();
-    let rows = HOSPITALS.filter((h) => kwMatch(h) && (String(query.partner) !== 'true' || h.ownerId)).map((h) => toHospital(h, o));
+    let rows = HOSPITALS.filter((h) => kwMatch(h) && (String(query.partner) !== 'true' || h.ownerId)).map((h) => toHospital(h, o)).filter((h) => matchRegion(h, query, fail));
     if (o && Number(query.radiusKm) > 0) rows = rows.filter((h) => h.distanceKm <= Number(query.radiusKm));
     if (o) rows.sort((a, b) => a.distanceKm - b.distanceKm);
+    else rows.sort((a, b) => !a.partner - !b.partner || byStop(a, b) || a.hospitalId - b.hospitalId); // 지역: 제휴 → 정류장 가까운 순
     return page(rows, query, 10);
   }
   if ((p = r.is('GET', '/hospitals/:id'))) return toHospital(hospitalOr404(p.id));
@@ -204,12 +184,79 @@ export function commerceRoutes({ r, db, me, auth, query, body, save, fail, ratin
     return toHospitalReservation(x);
   }
 
+  // ===== 병원 · 호텔 찜 + 최근 예약 (FacilityService) =====
+  const FAC = {
+    HOSPITAL: { list: () => db.hospitalBookmarks, key: 'hospitalId', find: hospitalOr404, dup: '이미 찜한 병원이에요.' },
+    HOTEL: { list: () => db.hotelBookmarks, key: 'hotelId', find: hotelOr404, dup: '이미 찜한 호텔이에요.' },
+  };
+  const facKind = r.is('GET', '/hospitals/:id/bookmark') || r.is('POST', '/hospitals/:id/bookmark') || r.is('DELETE', '/hospitals/:id/bookmark') ? 'HOSPITAL'
+    : r.is('GET', '/pet-hotels/:id/bookmark') || r.is('POST', '/pet-hotels/:id/bookmark') || r.is('DELETE', '/pet-hotels/:id/bookmark') ? 'HOTEL' : null;
+  if (facKind) {
+    const user = auth();
+    const f = FAC[facKind];
+    const path = facKind === 'HOSPITAL' ? '/hospitals/:id/bookmark' : '/pet-hotels/:id/bookmark';
+    const method = ['GET', 'POST', 'DELETE'].find((m) => r.is(m, path));
+    const id = Number(r.is(method, path).id);
+    f.find(id);
+    const rows = f.list();
+    const has = rows.some((x) => x.userId === user.userId && x[f.key] === id);
+    if (method === 'POST') {
+      if (has) fail(409, 'DUPLICATE_BOOKMARK', f.dup);
+      rows.push({ bookmarkId: ++db.seq.facilityBookmark, userId: user.userId, [f.key]: id, createdAt: new Date().toISOString() });
+      save();
+      return { kind: facKind, id, bookmarked: true };
+    }
+    if (method === 'DELETE') {
+      const i = rows.findIndex((x) => x.userId === user.userId && x[f.key] === id);
+      if (i >= 0) rows.splice(i, 1);
+      save();
+      return { kind: facKind, id, bookmarked: false };
+    }
+    return { kind: facKind, id, bookmarked: has };
+  }
+  if ((p = r.is('GET', '/users/me/facility-bookmarks'))) {
+    const user = auth();
+    const card = (kind, x, at) => ({ kind, id: kind === 'HOSPITAL' ? x.hospitalId : x.hotelId, name: x.name, address: x.address, sido: x.sido, sigungu: x.sigungu,
+      reservable: kind === 'HOSPITAL' ? x.partner : x.roomCount > 0, busAccess: x.busAccess, bookmarkedAt: at });
+    return [
+      ...db.hospitalBookmarks.filter((b) => b.userId === user.userId).map((b) => card('HOSPITAL', toHospital(hospitalOr404(b.hospitalId)), b.createdAt)),
+      ...db.hotelBookmarks.filter((b) => b.userId === user.userId).map((b) => card('HOTEL', toHotel(hotelOr404(b.hotelId), null, false), b.createdAt)),
+    ].sort((a, b) => b.bookmarkedAt.localeCompare(a.bookmarkedAt));
+  }
+  if ((p = r.is('GET', '/users/me/recent-facilities'))) {
+    const user = auth();
+    const now = Date.now();
+    const today = seoulDate(0);
+    const groups = new Map();
+    const add = (kind, id, name, sido, sigungu, reservable, lastAt, upcoming) => {
+      const k = `${kind}:${id}`;
+      const g = groups.get(k) ?? { kind, id, name, sido, sigungu, reservable, lastAt, count: 0, upcoming: false,
+        bookmarked: (kind === 'HOSPITAL' ? db.hospitalBookmarks : db.hotelBookmarks).some((b) => b.userId === user.userId && b[kind === 'HOSPITAL' ? 'hospitalId' : 'hotelId'] === id) };
+      g.count += 1;
+      if (lastAt > g.lastAt) g.lastAt = lastAt;
+      g.upcoming = g.upcoming || upcoming;
+      groups.set(k, g);
+    };
+    for (const x of db.hospitalReservations.filter((y) => y.userId === user.userId && y.status !== 'CANCELLED')) {
+      const h = toHospital(hospitalOr404(x.hospitalId));
+      add('HOSPITAL', h.hospitalId, h.name, h.sido, h.sigungu, h.partner, x.reservationDate, ACTIVE.includes(x.status) && parseWhen(x.reservationDate).ms >= now);
+    }
+    for (const x of db.hotelReservations.filter((y) => y.userId === user.userId && y.status !== 'CANCELLED')) {
+      const room = ROOM_TYPES.find((rt) => rt.roomId === x.roomId);
+      const h = toHotel(hotelOr404(room.hotelId), null, false);
+      add('HOTEL', h.hotelId, h.name, h.sido, h.sigungu, h.roomCount > 0, `${x.checkInDate}T00:00:00+09:00`, ACTIVE.includes(x.status) && x.checkInDate >= today);
+    }
+    const limit = Math.max(1, Math.min(Number(query.limit) || 6, 20));
+    return [...groups.values()].sort((a, b) => b.upcoming - a.upcoming || b.lastAt.localeCompare(a.lastAt)).slice(0, limit);
+  }
+
   // ===== 펫 호텔 =====
   if ((p = r.is('GET', '/pet-hotels'))) {
     const o = origin();
-    let rows = PET_HOTELS.filter((h) => kwMatch(h) && (String(query.bookable) !== 'true' || roomsOf(h.hotelId).length)).map((h) => toHotel(h, o, false));
+    let rows = PET_HOTELS.filter((h) => kwMatch(h) && (String(query.bookable) !== 'true' || roomsOf(h.hotelId).length)).map((h) => toHotel(h, o, false)).filter((h) => matchRegion(h, query, fail));
     if (o && Number(query.radiusKm) > 0) rows = rows.filter((h) => h.distanceKm <= Number(query.radiusKm));
     if (o) rows.sort((a, b) => a.distanceKm - b.distanceKm);
+    else rows.sort((a, b) => !a.roomCount - !b.roomCount || byStop(a, b) || a.hotelId - b.hotelId); // 지역: 예약 가능 → 정류장 가까운 순
     return page(rows, query, 10);
   }
   if ((p = r.is('GET', '/pet-hotels/:id'))) return toHotel(hotelOr404(p.id), null, true);
