@@ -1,6 +1,9 @@
-# 05. API 명세 — 예약 · 커머스 (FE2 ↔ BE2) · 초안
+# 05. API 명세 — 예약 · 커머스 (FE2 ↔ BE2) · 구현 완료 (11/24)
 
-> ⚠️ **초안**이에요. 팀장 목업 필수 요소(S04-0·S04·S05·S06·S07·S08)와 현재 DB(`db/schema_full.sql`)를 기준으로 FE1이 뼈대를 잡았어요.
+> ⚠️ **2026-11-25 지하철 → 버스 · 지역별 탐색으로 바뀌었어요.** 이 문서의 지하철역 · 호선 · `stations` · `place_stations` 내용은 [09_BUS_TRANSIT](09_BUS_TRANSIT.md)이 대신해요.
+
+> ✅ 11/24 백엔드(`backend/`)에 구현했어요. 구현하면서 더한 것은 맨 아래 §8 에 있어요.
+> (처음 초안 설명) **초안**이에요. 팀장 목업 필수 요소(S04-0·S04·S05·S06·S07·S08)와 현재 DB(`db/schema_full.sql`)를 기준으로 FE1이 뼈대를 잡았어요.
 > FE2·BE2가 확정하면서 자유롭게 고쳐 주세요. 공통 규칙은 [03_API_CONVENTIONS](03_API_CONVENTIONS.md).
 > FE 쪽 함수 자리는 이미 있어요: `frontend/src/api/index.js` → `hospitalApi`, `hotelApi`, `shopApi`, `cartApi`, `orderApi`
 > 🆕 = DB 변경 필요 → [06_DB_DECISIONS](06_DB_DECISIONS.md)
@@ -25,7 +28,8 @@
   "operatingHours": "평일 09:00-19:00 / 토 10:00-15:00 / 일 휴진",
   "intro": "…", "departments": ["내과", "외과", "피부과"], "lunchTime": "13:00-14:00",   // 🆕 소개 탭
   "avgRating": 4.8, "reviewCount": 15,
-  "nearestStation": { "stationId": 10, "stationName": "홍대입구", "lines": ["2호선"], "distanceKm": 0.4 }
+  "sido": "서울", "sigungu": "마포구",
+  "busAccess": { "stopId": "…", "stopName": "홍대입구", "distanceM": 120, "walkMin": 2, "stops500m": 6, "routeCount": 7, "grade": "A", "gradeLabel": "버스 정류장이 아주 가까워요" }   // 11/25 nearestStation 대신 (docs/09)
 }
 // GET /hospitals/1/available-times?date=2026-11-20
 { "date": "2026-11-20", "slots": [ { "time": "14:00", "available": true }, { "time": "14:30", "available": false } ] }
@@ -75,13 +79,13 @@ WHERE hospital_id = ? AND DATE(reservation_date) = ? AND status IN ('PENDING', '
 
 **규칙 (서버에서 다시 검사)**
 - `pets.weight > room_types.max_weight` → `409 ROOM_OVERWEIGHT`
-- 같은 객실에 기간이 겹치는 예약 → `409 ROOM_ALREADY_BOOKED` (어떤 상태를 막을지 합의 [13], 목업 문구는 "확정 예약 있음")
+- 같은 객실에 기간이 겹치는 예약 → `409 ROOM_ALREADY_BOOKED` (`PENDING`·`CONFIRMED` 둘 다 막음 — 합의 [13])
 - 체크아웃 > 체크인, 지난 날짜 불가
 
 ```sql
 -- 기간 겹침 검사: 기존 체크인 < 새 체크아웃 AND 기존 체크아웃 > 새 체크인
 SELECT COUNT(*) FROM hotel_reservations
-WHERE room_id = ? AND status IN ('CONFIRMED')          -- 합의에 따라 'PENDING' 포함
+WHERE room_id = ? AND status IN ('PENDING', 'CONFIRMED')   -- 합의 [13]
   AND check_in_date < ? AND check_out_date > ?;
 ```
 
@@ -171,3 +175,45 @@ ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity);
 | 예약 현황 | `GET /users/me/hospital-reservations` + `GET /users/me/hotel-reservations` → 상태 칩, [취소] / [입실 안내] |
 | 주문 내역 | `GET /users/me/orders` → 배송 단계 노선, [주문 상세] / [주문 취소] |
 | 탈퇴 가능 여부 | `DELETE /users/me` 가 진행 중 예약(`PENDING`·`CONFIRMED`)·배송 전 주문(`ORDERED`·`PREPARING`)이 있으면 `409 WITHDRAW_BLOCKED` |
+| 최근 예약한 병원 · 호텔 🆕 | `GET /users/me/recent-facilities?limit=6` — 아래 §9 |
+| 찜한 병원 · 호텔 🆕 | `GET /users/me/facility-bookmarks` — 아래 §9 |
+
+## 8. 구현에서 더한 것 (11/24)
+
+| API | 더한 것 |
+|---|---|
+| `GET /hospitals` | `partner=true` (사업자 계정이 연결된 **제휴 병원만** — 예약 화면용), `radiusKm`. 응답에 `partner`, `distanceKm`, `departments` 는 배열 |
+| `GET /pet-hotels` | `bookable=true` (객실이 등록된 호텔만), 응답에 `partner`, `roomCount`, `minPrice`. 상세(`/pet-hotels/{id}`)에는 `rooms` 목록 |
+| `GET /pet-hotels/{id}/rooms` | 비로그인·`petId` 없이도 볼 수 있어요 (그때는 BOOKED/AVAILABLE 만). `petId` 를 주면 로그인 필요 + 내 반려동물만 |
+| `PATCH /hotel-reservations/{id}/status` | 추가 (병원과 같은 규칙) |
+| 예약 상태 변경 권한 | `ADMIN`, 그 병원·호텔의 `BUSINESS`, `petplanet.demo-mode: true` 면 **예약한 본인도** (시연 버튼). 흐름 밖 변경은 `409 INVALID_STATUS_CHANGE` |
+| 예약 취소 | 승인대기·예약확정이 아니면 `409 RESERVATION_NOT_CANCELLABLE` |
+| 내 예약 응답 | `kind`(HOSPITAL/HOTEL), 병원은 `reviewed`(이미 리뷰 씀), 호텔은 `hotelName`·`roomName`·`nights`·`totalPrice` |
+| 진료 시간 칸 | 10:00~17:30 30분 단위, 병원 `lunch_time`(없으면 13:00-14:00) 제외, 지난 시간은 `available: false` |
+| `GET /products` | `sort`: `latest`(기본) · `price_asc` · `price_desc` · `rating`, 기본 size 20. 상세에 `description` |
+| 장바구니 | `POST /cart/items`·`PATCH` 응답은 **갱신된 장바구니 전체**, `DELETE` 는 204. 담을 때 재고를 넘으면 `409 OUT_OF_STOCK` |
+| `POST /orders` | 장바구니가 비면 `400 CART_EMPTY`. 응답·목록에 `items[]`(`reviewed` 포함), 받는 분 정보 |
+| `PATCH /orders/{id}/status` | 한 단계씩만 (ORDERED → PREPARING → SHIPPING → DELIVERED). `ADMIN` 또는 시연 모드의 주문한 본인 |
+| 배송비 | 장바구니에 상품이 있으면 3,000원 |
+
+## 9. 병원 · 호텔 고르는 흐름 + 찜 (11/25) 🆕
+
+병원 · 호텔은 **주변 탐색에서 찾고 → 상세 → 예약** 으로 이어져요. 예약 화면에서는 병원 · 호텔을 다시 고르지 않아요.
+
+| 화면 | 동작 |
+|---|---|
+| 상단 메뉴 "병원 · 호텔"(예약선) | `/explore?tab=hospital&book=1` — 주변 탐색 동물병원 탭 + **예약 가능만**(병원 `partner=true`, 호텔 `bookable=true`). 칩을 끄면 공공데이터 병원 · 호텔까지 |
+| 예약 화면 | `/reservations/hospital?hospitalId=` · `/reservations/hotel?hotelId=` — 고르고 들어온 곳 요약 + "다른 병원 찾기"(→ 예약선). id 없이 들어오면 예약선으로 보내요. 비제휴 병원 · 객실 없는 호텔이면 안내 |
+| 마이페이지 | 최근 예약한 병원 · 호텔 [다시 예약], 찜한 병원 · 호텔 [예약하기] [찜 해제] |
+
+| API | 설명 |
+|---|---|
+| `GET /hospitals/{id}/bookmark` · `GET /pet-hotels/{id}/bookmark` | 로그인 필요. `{ kind, id, bookmarked }` |
+| `POST …/bookmark` | 찜. 이미 찜했으면 `409 DUPLICATE_BOOKMARK` (UNIQUE(user_id, 대상 ID)), 없는 곳이면 `404 HOSPITAL_NOT_FOUND` / `HOTEL_NOT_FOUND` |
+| `DELETE …/bookmark` | 찜 해제 (없어도 200) |
+| `GET /users/me/facility-bookmarks` | `[{ kind, id, name, address, sido, sigungu, reservable, busAccess, bookmarkedAt }]` 최근에 찜한 순. `hospital_bookmarks` ∪ `hotel_bookmarks` (UNION ALL) |
+| `GET /users/me/recent-facilities?limit=6` | `[{ kind, id, name, sido, sigungu, reservable, lastAt, count, upcoming, bookmarked }]` — 취소 제외 예약을 병원 · 호텔별로 `GROUP BY` (`COUNT`, `MAX`), 다가오는 예약이 있는 곳 먼저. 호텔은 `hotel_reservations → room_types → pet_hotels` 로 묶어요 |
+
+테이블: `hospital_bookmarks`, `hotel_bookmarks` (`db/patch_facility_bookmarks.sql`, `place_bookmarks` 와 같은 N:M 구조)
+
+트랜잭션·잠금 설명과 SQL 전문: [08_SQL_QUERIES](08_SQL_QUERIES.md)

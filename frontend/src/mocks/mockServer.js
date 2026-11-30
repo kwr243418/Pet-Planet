@@ -2,10 +2,16 @@
 // BE API가 준비되면 VITE_USE_MOCK=false 로 바꾸기만 하면 같은 화면이 실제 API로 동작해요.
 
 import { haversineKm } from '../utils/geo.js';
-import { STATIONS, PLACE_CATEGORIES, PLACES, SEED_USERS, SEED_PETS, SEED_REVIEWS, SEED_BOOKMARKS } from './seed.js';
+import { SIDO_ORDER } from '../utils/region.js';
+import { walkMinutes } from '../utils/transit.js';
+import { PLACE_CATEGORIES, PLACES, SEED_USERS, SEED_PETS, SEED_REVIEWS, SEED_BOOKMARKS } from './seed.js';
+import { HOSPITALS, PET_HOTELS, PRODUCTS, commerceSeed } from './seedCommerce.js';
+import { accessFields, busStopById, byStop, matchRegion as matchRegionWith, mockArrivals, originOf as originWith, stopsNear } from './seedTransit.js';
+import { NO_MATCH, commerceRoutes, reviewNotAllowedReason, visitDateOf } from './mockCommerce.js';
 
-const DB_KEY = 'pp-mock-db-v2';
-export const NEARBY_KM = 1; // place_stations 매핑 기준 반경
+const DB_KEY = 'pp-mock-db-v5'; // v5: 11/25 병원 · 호텔 찜
+export const DEFAULT_RADIUS_KM = 1;
+export const MAX_RADIUS_KM = 5;
 
 // ---------- 저장소 (브라우저: localStorage / 테스트: 메모리) ----------
 const memoryStore = new Map();
@@ -16,27 +22,23 @@ const defaultStorage = {
 };
 
 function freshDb() {
+  const commerce = commerceSeed();
   return {
     users: structuredClone(SEED_USERS),
     pets: structuredClone(SEED_PETS),
-    reviews: structuredClone(SEED_REVIEWS),
+    reviews: [...structuredClone(SEED_REVIEWS), ...commerce.reviews],
     bookmarks: structuredClone(SEED_BOOKMARKS),
-    seq: { user: 100, pet: 100, review: 1000, bookmark: 100 },
+    // FE2 (예약·쇼핑) — 재고가 줄어들어서 상품도 DB 에 복사
+    products: structuredClone(PRODUCTS),
+    hospitalReservations: commerce.hospitalReservations,
+    hotelReservations: commerce.hotelReservations,
+    hospitalBookmarks: commerce.hospitalBookmarks,
+    hotelBookmarks: commerce.hotelBookmarks,
+    orders: commerce.orders,
+    cart: [],
+    seq: { user: 100, pet: 100, review: 6000, bookmark: 100, hospitalReservation: 100, hotelReservation: 100, facilityBookmark: 100, order: 100, cart: 100 },
   };
 }
-
-// place_stations: 장소별 반경 1km 이내 역 (BE1이 하버사인으로 미리 계산해 저장하는 테이블과 동일)
-export const PLACE_STATIONS = (() => {
-  const rows = [];
-  let id = 1;
-  for (const p of PLACES) {
-    for (const s of STATIONS) {
-      const d = haversineKm(p.lat, p.lng, s.lat, s.lng);
-      if (d <= NEARBY_KM) rows.push({ mappingId: id++, placeId: p.placeId, stationId: s.stationId, distanceKm: Number(d.toFixed(3)) });
-    }
-  }
-  return rows;
-})();
 
 export class MockHttpError extends Error {
   constructor(status, code, message, fieldErrors) {
@@ -49,6 +51,8 @@ export class MockHttpError extends Error {
 const fail = (status, code, message, fieldErrors) => {
   throw new MockHttpError(status, code, message, fieldErrors);
 };
+const originOf = (query) => originWith(query, fail);
+const matchRegion = (x, query) => matchRegionWith(x, query, fail);
 
 const encodeToken = (userId) => `mock.${btoa(JSON.stringify({ uid: userId, iat: Date.now() }))}`;
 function decodeToken(token) {
@@ -61,29 +65,8 @@ function decodeToken(token) {
 }
 
 // ---------- 조회 헬퍼 ----------
-const stationById = new Map(STATIONS.map((s) => [s.stationId, s]));
 const categoryById = new Map(PLACE_CATEGORIES.map((c) => [c.categoryId, c]));
 const SIZE_ORDER = { SMALL: 1, MEDIUM: 2, LARGE: 3 };
-const linesOf = (name) => STATIONS.filter((s) => s.stationName === name).map((s) => s.line);
-
-/** 역 단건 응답: 선택한 호선 행 + 이 역을 지나는 모든 호선 */
-const toStation = (s) => ({ stationId: s.stationId, stationName: s.stationName, line: s.line, seq: s.seq, lat: s.lat, lng: s.lng, lines: linesOf(s.stationName) });
-
-function groupStations(rows) {
-  const map = new Map();
-  for (const s of rows) {
-    if (!map.has(s.stationName)) map.set(s.stationName, { ...toStation(s), distanceKm: s.distanceKm });
-  }
-  return [...map.values()];
-}
-
-/** 장소의 인접역(역 이름 기준으로 묶음, 가까운 순) */
-function nearbyStationsOf(placeId) {
-  const rows = PLACE_STATIONS.filter((m) => m.placeId === placeId)
-    .map((m) => ({ ...stationById.get(m.stationId), distanceKm: m.distanceKm }))
-    .sort((a, b) => a.distanceKm - b.distanceKm);
-  return groupStations(rows);
-}
 
 function ratingOf(db, targetType, targetId) {
   const list = db.reviews.filter((r) => r.targetType === targetType && r.targetId === targetId);
@@ -92,13 +75,13 @@ function ratingOf(db, targetType, targetId) {
 }
 
 function toPlaceSummary(db, p, { userId, origin } = {}) {
-  const near = nearbyStationsOf(p.placeId);
   return {
     placeId: p.placeId,
     name: p.name,
     categoryId: p.categoryId,
     categoryName: categoryById.get(p.categoryId)?.name,
     address: p.address,
+    ...accessFields(p.address, p.lat, p.lng), // sido · sigungu · busAccess
     lat: p.lat,
     lng: p.lng,
     maxSize: p.maxSize,
@@ -106,7 +89,6 @@ function toPlaceSummary(db, p, { userId, origin } = {}) {
     imageUrl: p.imageUrl,
     ...ratingOf(db, 'PLACE', p.placeId),
     bookmarked: !!userId && db.bookmarks.some((b) => b.userId === userId && b.placeId === p.placeId),
-    nearestStation: near[0] ?? null,
     distanceKm: origin ? Number(haversineKm(origin.lat, origin.lng, p.lat, p.lng).toFixed(3)) : null,
   };
 }
@@ -115,24 +97,18 @@ const csv = (v, map = (x) => x) =>
   v === undefined || v === null || v === '' ? [] : String(v).split(',').filter(Boolean).map(map);
 
 /**
- * 다중 조건 장소 검색 (BE1 "다중 조건 장소 검색 SQL"에 대응)
- * query: stationId, radiusKm(0.5|1), categoryIds, sizes, indoor, lines, keyword, sort(distance|reviews|rating), page, size
+ * 다중 조건 장소 검색 (백엔드 PlaceService.search 와 같은 규칙)
+ * query: lat+lng(내 위치)+radiusKm(≤5) | sido+sigungu(지역), nearStop, categoryIds, sizes, indoor, keyword, sort(distance|reviews|rating|transit), page, size
  */
 export function searchPlaces(db, query = {}, userId) {
   const categoryIds = csv(query.categoryIds, Number);
-  const lines = csv(query.lines);
   const sizes = csv(query.sizes);
   const indoor = csv(query.indoor);
   const keyword = (query.keyword ?? '').trim();
-  const radiusKm = Math.min(Number(query.radiusKm) || NEARBY_KM, 3);
+  const radiusKm = Math.min(Number(query.radiusKm) || DEFAULT_RADIUS_KM, MAX_RADIUS_KM);
   const page = Math.max(0, Number(query.page) || 0);
   const size = Math.min(50, Math.max(1, Number(query.size) || 10));
-
-  let origin = null;
-  if (query.stationId) {
-    origin = stationById.get(Number(query.stationId));
-    if (!origin) fail(404, 'STATION_NOT_FOUND', '존재하지 않는 지하철역이에요.');
-  }
+  const origin = originOf(query);
 
   const rows = PLACES.filter((p) => {
     if (categoryIds.length && !categoryIds.includes(p.categoryId)) return false;
@@ -140,18 +116,17 @@ export function searchPlaces(db, query = {}, userId) {
     if (indoor.length && !indoor.includes(p.indoorType)) return false;
     if (keyword && !(p.name.includes(keyword) || p.address.includes(keyword))) return false;
     if (origin && haversineKm(origin.lat, origin.lng, p.lat, p.lng) > radiusKm) return false;
-    if (lines.length) {
-      const near = PLACE_STATIONS.filter((m) => m.placeId === p.placeId).map((m) => stationById.get(m.stationId).line);
-      if (!near.some((l) => lines.includes(l))) return false;
-    }
     return true;
-  }).map((p) => toPlaceSummary(db, p, { userId, origin }));
+  })
+    .map((p) => toPlaceSummary(db, p, { userId, origin }))
+    .filter((p) => matchRegion(p, query));
 
   const sort = query.sort || (origin ? 'distance' : 'reviews');
   const sorters = {
     distance: (a, b) => (a.distanceKm ?? 0) - (b.distanceKm ?? 0),
     reviews: (a, b) => b.reviewCount - a.reviewCount || b.avgRating - a.avgRating,
     rating: (a, b) => b.avgRating - a.avgRating || b.reviewCount - a.reviewCount,
+    transit: (a, b) => byStop(a, b) || b.reviewCount - a.reviewCount,
   };
   rows.sort(sorters[sort] ?? sorters.reviews);
 
@@ -256,20 +231,27 @@ export function createMockServer({ storage = defaultStorage } = {}) {
     }
     if ((p = r.is('GET', '/users/me/summary'))) {
       const user = auth();
+      const active = (x) => x.userId === user.userId && ['PENDING', 'CONFIRMED'].includes(x.status);
       return {
-        reservationCount: 0, // BE2: hospital_reservations + hotel_reservations (진행 중) 집계
-        orderCount: 0, // BE2: orders 집계
+        reservationCount: db.hospitalReservations.filter(active).length + db.hotelReservations.filter(active).length,
+        orderCount: db.orders.filter((x) => x.userId === user.userId).length,
         reviewCount: db.reviews.filter((x) => x.userId === user.userId).length,
         bookmarkCount: db.bookmarks.filter((x) => x.userId === user.userId).length,
       };
     }
     if ((p = r.is('DELETE', '/users/me'))) {
       const user = auth();
-      // 실제 BE: 진행 중 예약(승인대기·예약확정) / 배송 전 주문이 있으면 409 WITHDRAW_BLOCKED
-      if (body?.simulateBlocked) fail(409, 'WITHDRAW_BLOCKED', '진행 중인 예약이나 배송 전 주문이 있어 탈퇴할 수 없어요.');
+      // 진행 중 예약(승인대기·예약확정) / 배송 전 주문(결제완료·배송준비)이 있으면 409 WITHDRAW_BLOCKED
+      const blocking =
+        [...db.hospitalReservations, ...db.hotelReservations].some((x) => x.userId === user.userId && ['PENDING', 'CONFIRMED'].includes(x.status)) ||
+        db.orders.some((x) => x.userId === user.userId && ['ORDERED', 'PREPARING'].includes(x.status));
+      if (body?.simulateBlocked || blocking) fail(409, 'WITHDRAW_BLOCKED', '진행 중인 예약이나 배송 전 주문이 있어 탈퇴할 수 없어요.');
       db.users = db.users.filter((u) => u !== user);
       db.pets = db.pets.filter((x) => x.userId !== user.userId);
       db.bookmarks = db.bookmarks.filter((x) => x.userId !== user.userId);
+      db.reviews = db.reviews.filter((x) => x.userId !== user.userId);
+      db.cart = db.cart.filter((x) => x.userId !== user.userId);
+      db.orders = db.orders.filter((x) => x.userId !== user.userId);
       save();
       return null;
     }
@@ -298,19 +280,39 @@ export function createMockServer({ storage = defaultStorage } = {}) {
       return null;
     }
 
-    // ===== 지하철역 =====
-    if ((p = r.is('GET', '/stations'))) {
-      if (query.line) {
-        // 노선도용: 해당 호선의 역을 순서대로
-        return STATIONS.filter((s) => s.line === String(query.line)).sort((a, b) => a.seq - b.seq).map(toStation);
+    // ===== 지역 · 버스 (docs/09) =====
+    if ((p = r.is('GET', '/regions'))) {
+      const source = { place: PLACES, hospital: HOSPITALS, hotel: PET_HOTELS }[query.type ?? 'place'];
+      if (!source) fail(400, 'VALIDATION_ERROR', '입력값을 확인해 주세요.', [{ field: 'type', message: 'type 은 place, hospital, hotel 중 하나예요.' }]);
+      const map = new Map();
+      for (const x of source) {
+        const { sido, sigungu } = accessFields(x.address, x.lat, x.lng);
+        if (!sido) continue;
+        const e = map.get(sido) ?? { sido, count: 0, sg: new Map() };
+        e.count++;
+        if (sigungu) e.sg.set(sigungu, (e.sg.get(sigungu) ?? 0) + 1);
+        map.set(sido, e);
       }
-      const kw = String(query.keyword ?? '').trim().replace(/역$/, '');
-      if (!kw) return [];
-      return groupStations(STATIONS.filter((s) => s.stationName.replace(/역$/, '').includes(kw))).slice(0, 10);
+      return SIDO_ORDER.filter((s) => map.has(s)).map((s) => {
+        const e = map.get(s);
+        return { sido: s, count: e.count, sigungus: [...e.sg].sort((a, b) => a[0].localeCompare(b[0], 'ko')).map(([name, count]) => ({ name, count })) };
+      });
     }
-    if ((p = r.is('GET', '/stations/:id'))) {
-      const s = stationById.get(Number(p.id)) ?? fail(404, 'STATION_NOT_FOUND', '존재하지 않는 지하철역이에요.');
-      return toStation(s);
+    if ((p = r.is('GET', '/bus-stops/nearby'))) {
+      const o = originOf(query) ?? fail(400, 'VALIDATION_ERROR', '입력값을 확인해 주세요.', [{ field: 'lat', message: '위치(lat, lng)가 필요해요.' }]);
+      const radius = Math.max(50, Math.min(Number(query.radiusM) || 500, 1000));
+      const limit = Math.max(1, Math.min(Number(query.limit) || 5, 20));
+      return stopsNear(o.lat, o.lng, radius)
+        .slice(0, limit)
+        .map(({ s, m }) => ({ stopId: s.stopId, name: s.name, lat: s.lat, lng: s.lng, cityCode: s.cityCode, cityName: s.cityName, distanceM: m, walkMin: walkMinutes(m), routeCount: s.routes.length }));
+    }
+    if ((p = r.is('GET', '/bus-stops/:id/routes'))) {
+      const s = busStopById(p.id) ?? fail(404, 'BUS_STOP_NOT_FOUND', '존재하지 않는 버스 정류장이에요.');
+      return s.routes.map((no) => ({ routeId: `R-${no}`, routeNo: no, routeName: null }));
+    }
+    if ((p = r.is('GET', '/bus-stops/:id/arrivals'))) {
+      const s = busStopById(p.id) ?? fail(404, 'BUS_STOP_NOT_FOUND', '존재하지 않는 버스 정류장이에요.');
+      return { stopId: s.stopId, stopName: s.name, status: 'OK', message: '목 서버의 가상 도착 정보예요.', fetchedAt: new Date().toISOString(), arrivals: mockArrivals(s) };
     }
     if ((p = r.is('GET', '/place-categories'))) return PLACE_CATEGORIES;
 
@@ -322,7 +324,6 @@ export function createMockServer({ storage = defaultStorage } = {}) {
         ...toPlaceSummary(db, place, { userId: me?.userId }),
         phone: place.phone,
         description: place.description,
-        nearbyStations: nearbyStationsOf(place.placeId),
         bookmarkCount: db.bookmarks.filter((b) => b.placeId === place.placeId).length,
       };
     }
@@ -375,13 +376,20 @@ export function createMockServer({ storage = defaultStorage } = {}) {
     }
     if ((p = r.is('POST', '/reviews'))) {
       const user = auth();
-      const { targetType = 'PLACE', targetId, rating, content } = body;
+      const { targetType = 'PLACE', targetId, rating, content, petId } = body;
+      if (!['PLACE', 'PRODUCT', 'HOSPITAL'].includes(targetType)) fail(400, 'VALIDATION_ERROR', '리뷰 대상은 PLACE, PRODUCT, HOSPITAL 중 하나예요.');
       validateReviewBody(rating, content);
-      if (targetType === 'PLACE' && !PLACES.some((x) => x.placeId === Number(targetId))) fail(404, 'PLACE_NOT_FOUND', '존재하지 않는 장소예요.');
-      if (db.reviews.some((x) => x.userId === user.userId && x.targetType === targetType && x.targetId === Number(targetId)))
-        fail(409, 'DUPLICATE_REVIEW', '이 장소에는 이미 리뷰를 남기셨어요. 기존 리뷰를 수정해 주세요.');
+      const tid = Number(targetId);
+      if (targetType === 'PLACE' && !PLACES.some((x) => x.placeId === tid)) fail(404, 'PLACE_NOT_FOUND', '존재하지 않는 장소예요.');
+      if (targetType === 'PRODUCT' && !db.products.some((x) => x.productId === tid)) fail(404, 'PRODUCT_NOT_FOUND', '리뷰할 대상을 찾을 수 없어요.');
+      if (targetType === 'HOSPITAL' && !HOSPITALS.some((x) => x.hospitalId === tid)) fail(404, 'HOSPITAL_NOT_FOUND', '리뷰할 대상을 찾을 수 없어요.');
+      const notAllowed = reviewNotAllowedReason(db, user.userId, targetType, tid);
+      if (notAllowed) fail(403, 'REVIEW_NOT_ALLOWED', notAllowed);
+      if (db.reviews.some((x) => x.userId === user.userId && x.targetType === targetType && x.targetId === tid))
+        fail(409, 'DUPLICATE_REVIEW', `${{ PRODUCT: '이 상품', HOSPITAL: '이 병원' }[targetType] ?? '이 장소'}에는 이미 리뷰를 남기셨어요. 기존 리뷰를 수정해 주세요.`);
+      if (petId !== undefined && petId !== null) ownPet(db, user, petId);
       const now = new Date().toISOString();
-      const review = { reviewId: ++db.seq.review, userId: user.userId, targetType, targetId: Number(targetId), rating: Number(rating), content: content.trim(), createdAt: now, updatedAt: now };
+      const review = { reviewId: ++db.seq.review, userId: user.userId, targetType, targetId: tid, petId: petId ? Number(petId) : null, rating: Number(rating), content: content.trim(), createdAt: now, updatedAt: now };
       db.reviews.push(review);
       save();
       return toReview(db, review, user.userId);
@@ -406,9 +414,27 @@ export function createMockServer({ storage = defaultStorage } = {}) {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .map((x) => ({
           ...toReview(db, x, user.userId),
-          targetName: x.targetType === 'PLACE' ? PLACES.find((pl) => pl.placeId === x.targetId)?.name : null,
+          targetName:
+            x.targetType === 'PLACE'
+              ? PLACES.find((pl) => pl.placeId === x.targetId)?.name
+              : x.targetType === 'PRODUCT'
+                ? db.products.find((pr) => pr.productId === x.targetId)?.name
+                : HOSPITALS.find((h) => h.hospitalId === x.targetId)?.name ?? null,
         }));
     }
+
+    if ((p = r.is('GET', '/reviews/eligibility'))) {
+      const targetType = query.targetType ?? 'PLACE';
+      const targetId = Number(query.targetId);
+      if (!me) return { targetType, targetId, allowed: false, alreadyReviewed: false, reason: '로그인이 필요해요.' };
+      const already = db.reviews.some((x) => x.userId === me.userId && x.targetType === targetType && x.targetId === targetId);
+      const reason = already ? '이미 리뷰를 남기셨어요.' : reviewNotAllowedReason(db, me.userId, targetType, targetId);
+      return { targetType, targetId, allowed: !reason, alreadyReviewed: already, reason };
+    }
+
+    // ===== FE2: 병원 · 호텔 · 상품 · 장바구니 · 주문 (mockCommerce.js) =====
+    const commerce = commerceRoutes({ r, db, me, auth, query, body, save, fail, ratingOf, own: ownPet });
+    if (commerce !== NO_MATCH) return commerce;
 
     fail(404, 'NOT_FOUND', `목 서버에 없는 API예요: ${method} ${path}`);
   }
@@ -460,13 +486,16 @@ function validateReviewBody(rating, content) {
 
 function toReview(db, r, myId) {
   const author = db.users.find((u) => u.userId === r.userId);
-  const pet = db.pets.find((x) => x.userId === r.userId);
+  // 함께한 반려동물 (리뷰의 petId, 없으면 작성자의 대표 반려동물)
+  const pet = (r.petId && db.pets.find((x) => x.petId === r.petId)) || db.pets.find((x) => x.userId === r.userId);
   return {
     reviewId: r.reviewId,
     userId: r.userId,
     userName: author?.name ?? '탈퇴한 회원',
     petName: pet?.name ?? null,
     petBreed: pet?.breed ?? null,
+    petWeight: pet?.weight ?? null,
+    visitDate: r.targetType === 'HOSPITAL' ? visitDateOf(db, r.userId, r.targetId) : null,
     targetType: r.targetType,
     targetId: r.targetId,
     rating: r.rating,

@@ -4,6 +4,7 @@ import { placeApi, reviewApi, userApi } from '../api/index.js';
 import { USE_MOCK, resetMockDb } from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useAsync } from '../hooks/useAsync.js';
+import { usePageTitle } from '../hooks/usePage.js';
 import { LetterBadge, NowStation, PageHero } from '../components/layout/Site.jsx';
 import { StationBuildings, TinyDog } from '../components/illust/index.jsx';
 import { Button, ConfirmDialog, EmptyState, ErrorState, Field, Modal, OptionGroup, Skeleton, Stars, Tag } from '../components/common/ui.jsx';
@@ -11,17 +12,26 @@ import { useToast } from '../components/common/Toast.jsx';
 import { HeartIcon } from '../components/place/BookmarkButton.jsx';
 import { ReviewModal } from '../components/place/Reviews.jsx';
 import { categoryMeta } from '../utils/categories.js';
-import { GENDER_LABEL, ROLE_LABEL, formatKm } from '../utils/format.js';
-import { lineName, stationBase } from '../utils/subway.js';
+import { GENDER_LABEL, ROLE_LABEL } from '../utils/format.js';
 import { validateName } from '../utils/validators.js';
+import MyReservations from './fe2/MyReservations.jsx';
+import MyOrders from './fe2/MyOrders.jsx';
+import MyFacilities from './fe2/MyFacilities.jsx';
+import { reserveExploreUrl } from '../utils/reserve.js';
 
 const MY_STEPS = ['회원가입', '반려동물 등록', '마이페이지', '통합 리뷰'];
 
 /** S08 마이페이지 — 환승센터 */
 export default function MyPage() {
+  usePageTitle('마이페이지');
   const { user, pets } = useAuth();
   const summary = useAsync(() => userApi.summary(), []);
   const [editOpen, setEditOpen] = useState(false);
+  const [activity, setActivity] = useState(0); // 예약·주문·리뷰가 바뀌면 올려서 요약·리뷰 목록을 다시 읽어요
+  const onActivity = () => {
+    summary.reload();
+    setActivity((v) => v + 1);
+  };
   const s = summary.data;
 
   const tiles = [
@@ -38,7 +48,7 @@ export default function MyPage() {
           <>
             MY
             <br />
-            STATION
+            STOP
           </>
         }
         compact
@@ -95,6 +105,9 @@ export default function MyPage() {
           </div>
         </section>
 
+        {/* 내 병원 · 호텔: 최근 예약 + 찜 → 바로 다시 예약 */}
+        <MyFacilities refreshKey={activity} />
+
         {/* 예약 · 주문 (FE2 연결 영역) */}
         <section className="section two-col">
           <div className="panel card" id="reservations">
@@ -102,12 +115,12 @@ export default function MyPage() {
               <h3>
                 <LetterBadge letter="R" size="md" tone="mint" /> 예약 현황
               </h3>
-              <Link to="/reservations/hospital" className="text-link">
+              <Link to={reserveExploreUrl()} className="text-link">
                 새 예약
               </Link>
             </div>
-            {/* FE2: hospital_reservations · hotel_reservations 목록, 상태 칩(승인대기/예약확정), [취소]/[입실 안내] */}
-            <EmptyState compact title="진행 중인 예약이 없어요" desc="동물병원 진료나 펫 호텔을 예약해 보세요." />
+            {/* FE2: hospital_reservations · hotel_reservations 목록, 상태 칩(승인대기/예약확정/이용완료), [취소]/[리뷰 쓰기] */}
+            <MyReservations onChanged={onActivity} />
           </div>
           <div className="panel card" id="orders">
             <div className="panel__head">
@@ -119,12 +132,12 @@ export default function MyPage() {
               </Link>
             </div>
             {/* FE2: orders 목록, 배송 단계 노선(결제완료→배송준비→배송중→배송완료), [주문 상세]/[주문 취소] */}
-            <EmptyState compact title="주문 내역이 없어요" desc="펫 스토어에서 외출 준비물을 담아 보세요." />
+            <MyOrders onChanged={onActivity} />
           </div>
         </section>
 
         <section className="section two-col">
-          <MyReviews />
+          <MyReviews refreshKey={activity} />
           <MyBookmarks onChange={summary.reload} />
         </section>
 
@@ -136,9 +149,11 @@ export default function MyPage() {
   );
 }
 
-function MyReviews() {
+const REVIEW_TYPE_LABEL = { PLACE: '장소', PRODUCT: '상품', HOSPITAL: '병원' };
+
+function MyReviews({ refreshKey }) {
   const [type, setType] = useState('ALL');
-  const list = useAsync(() => reviewApi.mine(type === 'ALL' ? undefined : type), [type]);
+  const list = useAsync(() => reviewApi.mine(type === 'ALL' ? undefined : type), [type, refreshKey]);
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const toast = useToast();
@@ -157,20 +172,25 @@ function MyReviews() {
             { value: 'ALL', label: '전체' },
             { value: 'PLACE', label: '장소' },
             { value: 'PRODUCT', label: '상품' },
+            { value: 'HOSPITAL', label: '병원' },
           ]}
         />
       </div>
       {list.error && <ErrorState error={list.error} onRetry={list.reload} />}
       {list.loading && !list.data && <Skeleton h={90} r={20} />}
-      {list.data?.length === 0 && <EmptyState compact title="작성한 리뷰가 없어요" desc="다녀온 장소나 산 상품의 후기를 남겨 보세요." />}
+      {list.data?.length === 0 && <EmptyState compact title="작성한 리뷰가 없어요" desc="다녀온 장소, 진료받은 병원, 산 상품의 후기를 남겨 보세요." />}
       <ul className="mini-list">
         {list.data?.map((r) => (
           <li key={r.reviewId} className="mini-row mini-row--review">
             <div className="mini-row__top">
-              <Tag tone="mint">{r.targetType === 'PLACE' ? '장소' : '상품'}</Tag>
+              <Tag tone="mint">{REVIEW_TYPE_LABEL[r.targetType] ?? '리뷰'}</Tag>
               {r.targetType === 'PLACE' ? (
                 <Link to={`/places/${r.targetId}#reviews`} className="mini-row__title">
                   {r.targetName}
+                </Link>
+              ) : r.targetType === 'HOSPITAL' ? (
+                <Link to={`/hospitals/${r.targetId}`} className="mini-row__title">
+                  {r.targetName ?? '동물병원'}
                 </Link>
               ) : (
                 <span className="mini-row__title">{r.targetName ?? '상품'}</span>
@@ -240,10 +260,10 @@ function MyBookmarks({ onChange }) {
       </div>
       {list.error && <ErrorState error={list.error} onRetry={list.reload} />}
       {list.loading && !list.data && <Skeleton h={90} r={20} />}
-      {list.data?.length === 0 && <EmptyState compact title="찜한 장소가 없어요" desc="역 주변 장소를 둘러보고 하트를 눌러 보세요." />}
+      {list.data?.length === 0 && <EmptyState compact title="찜한 장소가 없어요" desc="내 근처나 지역별로 장소를 둘러보고 하트를 눌러 보세요." />}
       <ul className="mini-list">
         {list.data?.map((p) => {
-          const st = p.nearestStation;
+          const a = p.busAccess;
           const meta = categoryMeta(p.categoryId);
           return (
             <li key={p.placeId} className="mini-row mini-row--place">
@@ -252,7 +272,8 @@ function MyBookmarks({ onChange }) {
                 <b>{p.name}</b>
                 <small className="muted">
                   {p.categoryName}
-                  {st && ` · ${lineName(st.lines[0])} ${stationBase(st.stationName)} ${formatKm(st.distanceKm)}`}
+                  {p.sigungu && ` · ${p.sigungu}`}
+                  {a?.stopId && ` · ${a.stopName} 정류장 도보 ${a.walkMin}분`}
                 </small>
               </Link>
               <button className="heart-btn is-on" aria-label={`${p.name} 찜 해제`} onClick={() => remove(p)}>
@@ -338,7 +359,7 @@ function Withdraw() {
             await userApi.withdraw();
             logout();
             toast.show('탈퇴가 완료됐어요. 그동안 함께해 주셔서 고마워요');
-            navigate('/', { replace: true });
+            navigate('/home', { replace: true });
           } catch (e) {
             toast.error(e.message);
             setOpen(false);

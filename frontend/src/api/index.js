@@ -24,16 +24,22 @@ export const petApi = {
   remove: (petId) => http.delete(`/pets/${petId}`),
 };
 
-export const stationApi = {
-  /** 노선도: 호선의 역을 순서대로 */
-  byLine: (line) => http.get('/stations', { line }),
-  search: (keyword) => http.get('/stations', { keyword }),
-  get: (stationId) => http.get(`/stations/${stationId}`),
+/** 지역별 탐색: 시/도 → 시/군/구 목록 (데이터가 있는 지역만, 개수 포함) — docs/09 */
+export const regionApi = {
+  list: (type = 'place') => http.get('/regions', { type }), // type: place | hospital | hotel
+};
+
+/** 버스 정류장 · 노선 · 실시간 도착 — docs/09 */
+export const busApi = {
+  nearby: ({ lat, lng, radiusM = 500, limit = 5 }) => http.get('/bus-stops/nearby', { lat, lng, radiusM, limit }),
+  routes: (stopId) => http.get(`/bus-stops/${encodeURIComponent(stopId)}/routes`),
+  /** { status: OK | NO_KEY | NO_CITY | UNAVAILABLE, arrivals: [{ routeNo, minutes, remainingStops, lowFloor }] } */
+  arrivals: (stopId) => http.get(`/bus-stops/${encodeURIComponent(stopId)}/arrivals`),
 };
 
 export const placeApi = {
   categories: () => http.get('/place-categories'),
-  /** @param {{stationId?, radiusKm?, categoryIds?, sizes?, indoor?, sort?, page?, size?}} q */
+  /** @param {{lat?, lng?, radiusKm?, sido?, sigungu?, nearStop?, categoryIds?, sizes?, indoor?, sort?, page?, size?}} q  sort: distance|reviews|rating|transit */
   search: (q) => http.get('/places', q),
   get: (placeId) => http.get(`/places/${placeId}`),
   bookmark: (placeId) => http.post(`/places/${placeId}/bookmark`),
@@ -44,7 +50,9 @@ export const placeApi = {
 export const reviewApi = {
   list: (targetId, { sort = 'latest', page = 0, size = 4, targetType = 'PLACE' } = {}) =>
     http.get('/reviews', { targetType, targetId, sort, page, size }),
-  create: ({ targetId, rating, content, targetType = 'PLACE' }) => http.post('/reviews', { targetType, targetId, rating, content }),
+  create: ({ targetId, rating, content, targetType = 'PLACE', petId }) => http.post('/reviews', { targetType, targetId, rating, content, petId }),
+  // 작성 자격: 병원은 이용완료 예약, 상품은 배송완료 주문이 있어야 해요 → { allowed, alreadyReviewed, reason }
+  eligibility: (targetType, targetId) => http.get('/reviews/eligibility', { targetType, targetId }),
   update: (reviewId, { rating, content }) => http.put(`/reviews/${reviewId}`, { rating, content }),
   remove: (reviewId) => http.delete(`/reviews/${reviewId}`),
   /** targetType 생략 시 장소·상품 리뷰 모두 */
@@ -57,22 +65,35 @@ export const reviewApi = {
 // ─────────────────────────────────────────────────────────────
 
 export const hospitalApi = {
-  list: (q) => http.get('/hospitals', q), // { stationId?, keyword?, page?, size? }
+  list: (q) => http.get('/hospitals', q), // { lat?+lng?+radiusKm? | sido?+sigungu?, nearStop?, keyword?, partner?, page?, size? }
   get: (hospitalId) => http.get(`/hospitals/${hospitalId}`),
   availableTimes: (hospitalId, date) => http.get(`/hospitals/${hospitalId}/available-times`, { date }),
   reserve: ({ hospitalId, petId, reservationDate }) => http.post('/hospital-reservations', { hospitalId, petId, reservationDate }),
   myReservations: () => http.get('/users/me/hospital-reservations'),
   cancel: (reservationId) => http.patch(`/hospital-reservations/${reservationId}/cancel`),
+  // 사업자·관리자 (시연 모드에서는 예약한 본인도): PENDING→CONFIRMED→COMPLETED
+  changeStatus: (reservationId, status) => http.patch(`/hospital-reservations/${reservationId}/status`, { status }),
 };
 
 export const hotelApi = {
-  list: (q) => http.get('/pet-hotels', q),
+  list: (q) => http.get('/pet-hotels', q), // { lat?+lng?+radiusKm? | sido?+sigungu?, nearStop?, bookable?, page?, size? }
   get: (hotelId) => http.get(`/pet-hotels/${hotelId}`),
   /** 객실별 상태: AVAILABLE | OVERWEIGHT | BOOKED */
   rooms: (hotelId, { petId, checkIn, checkOut }) => http.get(`/pet-hotels/${hotelId}/rooms`, { petId, checkIn, checkOut }),
   reserve: ({ roomId, petId, checkInDate, checkOutDate }) => http.post('/hotel-reservations', { roomId, petId, checkInDate, checkOutDate }),
   myReservations: () => http.get('/users/me/hotel-reservations'),
   cancel: (reservationId) => http.patch(`/hotel-reservations/${reservationId}/cancel`),
+  changeStatus: (reservationId, status) => http.patch(`/hotel-reservations/${reservationId}/status`, { status }),
+};
+
+/** 병원 · 호텔 찜 + 마이페이지 "내 병원 · 호텔" (kind: 'HOSPITAL' | 'HOTEL') — backend FacilityController */
+const facilityPath = (kind, id) => (kind === 'HOTEL' ? `/pet-hotels/${id}/bookmark` : `/hospitals/${id}/bookmark`);
+export const facilityApi = {
+  bookmarkState: (kind, id) => http.get(facilityPath(kind, id)),
+  bookmark: (kind, id) => http.post(facilityPath(kind, id)),
+  unbookmark: (kind, id) => http.delete(facilityPath(kind, id)),
+  myBookmarks: () => http.get('/users/me/facility-bookmarks'),
+  recent: (limit) => http.get('/users/me/recent-facilities', { limit }),
 };
 
 export const shopApi = {
@@ -94,4 +115,6 @@ export const orderApi = {
   mine: () => http.get('/users/me/orders'),
   get: (orderId) => http.get(`/orders/${orderId}`),
   cancel: (orderId) => http.patch(`/orders/${orderId}/cancel`),
+  // 관리자 (시연 모드에서는 주문한 본인도): ORDERED→PREPARING→SHIPPING→DELIVERED 한 단계씩
+  changeStatus: (orderId, status) => http.patch(`/orders/${orderId}/status`, { status }),
 };
