@@ -59,16 +59,17 @@ try {
   check((await page.locator('.pet-ticket b').first().innerText()) === '보리', '홈 체중 배너에 내 반려동물(보리 18kg)');
   check((await page.locator('.room-row.is-no').count()) === 1, '18kg → 미디엄 룸(15kg) 입실 불가 표시');
 
-  step('Step 2 · 지역별 장소 탐색 (S01 → S02 → S03)');
+  step('Step 2 · 지역별 장소 탐색 — 전남광주 › 목포시 (S01 → S02 → S03)');
   await page.evaluate(() => window.scrollTo(0, 2000));
   await page.getByRole('link', { name: /지역으로 찾기/ }).click();
   await wait(1500);
-  check((await page.evaluate(() => window.scrollY)) === 0, '화면 이동 시 맨 위부터');
-  await page.locator('.region-picker select').first().selectOption('서울');
+  const y = await page.evaluate(() => window.scrollY);
+  check(y <= 2, '화면 이동 시 맨 위부터', `scrollY ${y}`); // 브라우저 반올림으로 1px 남을 수 있어요
+  await page.locator('.region-picker select').first().selectOption('전남광주');
   await wait(800);
-  await page.locator('.region-picker select').nth(1).selectOption('마포구');
+  await page.locator('.region-picker select').nth(1).selectOption('목포시');
   await wait(1200);
-  check((await page.title()).includes('서울 마포구'), '탭 제목에 지역 이름', await page.title());
+  check((await page.title()).includes('전남광주 목포시'), '탭 제목에 지역 이름', await page.title());
   const total = Number((await page.locator('.results__count b').innerText()).replace(/\D/g, ''));
   await page.getByRole('button', { name: '카페', exact: true }).click();
   await wait(1000);
@@ -83,7 +84,7 @@ try {
   check((await page.locator('.place-card.is-selected').count()) === 1, '지도 핀 → 같은 번호 카드 강조');
   await page.locator('.place-card a').first().click();
   await wait(1500);
-  check((await page.locator('.crumb').innerText()).replace(/\s+/g, ' ').includes('서울 › 마포구 › 카페'), '경로: 시도 › 시군구 › 카테고리');
+  check((await page.locator('.crumb').innerText()).replace(/\s+/g, ' ').includes('전남광주 › 목포시 › 카페'), '경로: 시도 › 시군구 › 카테고리');
   check(await page.locator('.transit-panel').isVisible(), '버스로 가기: 가까운 정류장 · 반려동물 버스 이용 안내');
   await page.getByRole('button', { name: '관심 장소 찜하기' }).click();
   await wait(900);

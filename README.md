@@ -23,8 +23,9 @@
 │   ├── 04_API_USER_PLACE.md             API 명세 FE1 ↔ BE1 (회원·반려동물·역·장소·찜·리뷰)
 │   ├── 05_API_RESERVATION_COMMERCE.md   API 명세 FE2 ↔ BE2 (병원·호텔·상품·장바구니·주문)
 │   ├── 06_DB_DECISIONS.md               DB 합의사항 (설계와 화면이 안 맞는 곳 + 결정)
-│   ├── 07_DEMO_SCENARIO_TEST.md         시연 시나리오 5단계 + 화면별 체크리스트
-│   └── 08_SQL_QUERIES.md                핵심 SQL 모음 (다중 조건 검색·예약 충돌·주문 트랜잭션 등) — 발표용
+│   ├── 07_DEMO_SCENARIO_TEST.md         시연 시나리오 5단계(목포) + 발표 전 점검 + 화면별 체크리스트
+│   ├── 08_SQL_QUERIES.md                핵심 SQL 모음 (다중 조건 검색·예약 충돌·주문 트랜잭션 등) — 발표용
+│   └── 09_BUS_TRANSIT.md                지하철 → 버스 · 지역별 탐색 (정류장 · 등급 · 법적 검토)
 ├── db/                       ← MySQL 스크립트 + 공공데이터 로더(db/loader)
 ├── frontend/                 ← React + Vite 앱 (전 화면, 목 서버 포함)
 ├── backend/                  ← Spring Boot 3 · Java 17 · JdbcTemplate API 서버 (backend/README.md)
@@ -86,7 +87,7 @@ npm run dev
 
 - `main`은 발표·제출용. 작업은 각자 `feature/*` 브랜치 → `dev`로 PR (자세히: [CONTRIBUTING.md](CONTRIBUTING.md))
 - API 응답·에러 모양은 [03_API_CONVENTIONS](docs/03_API_CONVENTIONS.md)을 따르기
-- 색은 민트 `#C4EBC3` · 짙은 초록 `#264536` · 크림 `#FBF8F1` · 테라코타 `#C8673F` 4색만 ([02_DESIGN_GUIDE](docs/02_DESIGN_GUIDE.md))
+- 디자인은 **다크 & 화이트 에디토리얼 테마** (11/25 개편) — 색 · 글꼴은 `frontend/src/styles/tokens.css` 토큰만 쓰고 새 색을 직접 넣지 않기 ([02_DESIGN_GUIDE](docs/02_DESIGN_GUIDE.md) 맨 위)
 - DB 테이블·칼럼을 바꾸면 `docs/06_DB_DECISIONS.md`에 남기고 단톡방에 공유
 
 ## 데이터 출처

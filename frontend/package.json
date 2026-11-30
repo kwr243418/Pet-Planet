@@ -2,7 +2,7 @@
   "name": "petplanet-fe",
   "private": true,
   "version": "0.3.0",
-  "description": "펫플래닛(Pet-Planet) 프론트엔드 - FE1 회원/장소 UI",
+  "description": "펫플래닛(Pet-Planet) 프론트엔드 - 버스 · 지역별 반려동물 동반 장소 탐색 · 예약 · 쇼핑 (React + Vite)",
   "type": "module",
   "scripts": {
     "dev": "vite",

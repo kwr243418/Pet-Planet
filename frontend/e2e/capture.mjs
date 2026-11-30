@@ -1,6 +1,6 @@
 // 발표용 화면 캡처 (3주차 Day 14)
 // FE1 화면을 PC(1440)·모바일(390) 크기로 찍어서 docs/screenshots/ 에 저장해요.
-// 실제 폰트(Gothic A1·Jost·Bagel Fat One)가 보이도록 인터넷이 되는 내 컴퓨터에서 실행하세요.
+// 실제 폰트(고운바탕 · 고운돋움)가 보이도록 인터넷이 되는 내 컴퓨터에서 실행하세요.
 //
 //   1) 처음 한 번: npx playwright install chromium
 //   2) 터미널 1: npm run dev     (VITE_USE_MOCK=true — 데모 데이터로 찍혀요)
@@ -17,11 +17,12 @@ const SHOTS = [
   // [파일 이름, 경로, 로그인 필요, 찍기 전 동작]
   ['s00-intro', '/', false],
   ['s01-home', '/home', false],
-  ['s02-explore', '/explore?mode=region&sido=%EC%84%9C%EC%9A%B8&sigungu=%EB%A7%88%ED%8F%AC%EA%B5%AC', false],
-  ['s02-explore-me', '/explore?mode=me&lat=37.5572&lng=126.9245&from=%ED%99%8D%EB%8C%80%EC%9E%85%EA%B5%AC&r=1', false],
-  ['s02-explore-filter', '/explore?mode=region&sido=%EC%84%9C%EC%9A%B8&cat=1&sizes=SMALL&near=1', false],
-  ['s03-place-detail', '/places/1', true],
-  ['s03-review-modal', '/places/3', true, async (p) => {
+  // 시연 지역 = 목포 (목 서버 시연 데이터 · db/seed_demo.sql 과 같은 지역)
+  ['s02-explore', '/explore?mode=region&sido=%EC%A0%84%EB%82%A8%EA%B4%91%EC%A3%BC&sigungu=%EB%AA%A9%ED%8F%AC%EC%8B%9C', false],
+  ['s02-explore-me', '/explore?mode=me&lat=34.8107&lng=126.4207&from=%ED%95%98%EB%8B%B9&r=3', false],
+  ['s02-explore-filter', '/explore?mode=region&sido=%EC%A0%84%EB%82%A8%EA%B4%91%EC%A3%BC&sigungu=%EB%AA%A9%ED%8F%AC%EC%8B%9C&cat=1&sizes=SMALL&near=1', false],
+  ['s03-place-detail', '/places/33', true], // 하당 멍멍 브런치
+  ['s03-review-modal', '/places/35', true, async (p) => {
     await p.getByRole('button', { name: '리뷰 쓰기' }).click();
     await p.getByRole('radio', { name: '5점' }).click();
     await p.locator('textarea').fill('정류장에서 가까워서 버스 타고 오기 편해요. 실내 좌석도 넓어요!');
